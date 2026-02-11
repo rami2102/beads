@@ -753,10 +753,12 @@ variable.`,
 			}
 		}
 
-		// Add "landing the plane" instructions to AGENTS.md and @AGENTS.md
+		// Add comprehensive agent instructions to AGENTS.md
+		// Includes: bd workflow, agent warnings (bd edit), non-interactive shell guidance,
+		// and landing-the-plane session completion workflow.
 		// Skip in stealth mode (user wants invisible setup) and quiet mode (suppress all output)
 		if !stealth {
-			addLandingThePlaneInstructions(!quiet)
+			addAgentInstructions(!quiet)
 		}
 
 		// Skip output if quiet mode

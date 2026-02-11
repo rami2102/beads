@@ -10,6 +10,40 @@ import (
 	"github.com/steveyegge/beads/internal/ui"
 )
 
+// agentWarningSection contains critical warnings for AI agents to avoid hanging
+const agentWarningSection = `
+## Agent Warning: Interactive Commands
+
+**DO NOT use ` + "`bd edit`" + `** - it opens an interactive editor ($EDITOR) which AI agents cannot use.
+
+Use ` + "`bd update`" + ` with flags instead:
+` + "```bash" + `
+bd update <id> --description "new description"
+bd update <id> --title "new title"
+bd update <id> --design "design notes"
+bd update <id> --notes "additional notes"
+bd update <id> --acceptance "acceptance criteria"
+` + "```" + `
+`
+
+// nonInteractiveSection contains guidance to prevent agents from hanging on shell prompts
+const nonInteractiveSection = `
+## Non-Interactive Shell Commands
+
+**ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
+
+` + "```bash" + `
+cp -f source dest           # NOT: cp source dest
+mv -f source dest           # NOT: mv source dest
+rm -f file                  # NOT: rm file
+rm -rf directory            # NOT: rm -r directory
+` + "```" + `
+
+Other commands that may prompt:
+- ` + "`apt-get`" + ` - use ` + "`-y`" + ` flag
+- ` + "`ssh`" + `/` + "`scp`" + ` - use ` + "`-o BatchMode=yes`" + `
+`
+
 // landingThePlaneSection is the "landing the plane" instructions for AI agents
 // This gets appended to AGENTS.md and @AGENTS.md during bd init
 const landingThePlaneSection = `
@@ -40,8 +74,15 @@ const landingThePlaneSection = `
 - If push fails, resolve and retry until it succeeds
 `
 
-// addLandingThePlaneInstructions adds "landing the plane" instructions to AGENTS.md
-func addLandingThePlaneInstructions(verbose bool) {
+// addAgentInstructions adds comprehensive agent instructions to AGENTS.md during bd init.
+// This creates or updates AGENTS.md with all sections AI agents need:
+//   - Issue tracking workflow (bd ready/show/update/close/sync)
+//   - Issue creation and dependency commands
+//   - Agent warning about interactive commands (bd edit)
+//   - Non-interactive shell command guidance
+//   - Landing the Plane session completion workflow
+//   - Pointer to bd prime for extended context
+func addAgentInstructions(verbose bool) {
 	// File to update (AGENTS.md is the standard comprehensive documentation file)
 	agentFile := "AGENTS.md"
 
@@ -53,62 +94,106 @@ func addLandingThePlaneInstructions(verbose bool) {
 	}
 }
 
-// updateAgentFile creates or updates an agent instructions file with landing the plane section
+// updateAgentFile creates or updates an agent instructions file with bd agent sections.
+// When creating a new file, writes a comprehensive AGENTS.md.
+// When updating an existing file, appends only the missing sections.
 func updateAgentFile(filename string, verbose bool) error {
 	// Check if file exists
-	//nolint:gosec // G304: filename comes from hardcoded list in addLandingThePlaneInstructions
+	//nolint:gosec // G304: filename comes from hardcoded list in addAgentInstructions
 	content, err := os.ReadFile(filename)
 	if os.IsNotExist(err) {
-		// File doesn't exist - create it with basic structure
-		newContent := fmt.Sprintf(`# Agent Instructions
+		// File doesn't exist - create comprehensive agent instructions
+		newContent := `# Agent Instructions
 
-This project uses **bd** (beads) for issue tracking. Run `+"`bd onboard`"+` to get started.
+This project uses **bd** (beads) for all issue tracking. Do not use markdown TODOs or other task systems.
 
-## Quick Reference
+## Issue Tracking with bd
 
-`+"```bash"+`
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --status in_progress  # Claim work
-bd close <id>         # Complete work
-bd sync               # Sync with git
-`+"```"+`
-%s
-`, landingThePlaneSection)
+**Workflow (use this every session):**
+` + "```bash" + `
+bd ready                                  # Find unblocked work
+bd show <id>                              # Read issue context
+bd update <id> --status=in_progress       # Claim it
+# ... do the work ...
+bd close <id> --reason="what was done"    # Complete it
+bd sync                                   # Sync to git (run at session end)
+` + "```" + `
+
+**Creating issues:**
+` + "```bash" + `
+bd create --title="Fix X" --type=task --priority=2    # types: task|bug|feature|epic
+# Priority: 0=critical 1=high 2=medium 3=low 4=backlog
+` + "```" + `
+
+**Dependencies (direction = "X needs Y"):**
+` + "```bash" + `
+bd dep add <issue> <depends-on>           # issue depends on depends-on
+bd blocked                                # Show all blocked issues
+` + "```" + `
+
+**Other useful commands:** ` + "`bd list --status=open`" + `, ` + "`bd stats`" + `, ` + "`bd doctor`" + `
+
+**Run ` + "`bd prime`" + ` for extended workflow context** (optional, ~80 lines).
+` + agentWarningSection + nonInteractiveSection + landingThePlaneSection
 
 		// #nosec G306 - markdown needs to be readable
 		if err := os.WriteFile(filename, []byte(newContent), 0644); err != nil {
 			return fmt.Errorf("failed to create %s: %w", filename, err)
 		}
 		if verbose {
-			fmt.Printf("  %s Created %s with landing-the-plane instructions\n", ui.RenderPass("✓"), filename)
+			fmt.Printf("  %s Created %s with bd agent instructions\n", ui.RenderPass("✓"), filename)
 		}
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("failed to read %s: %w", filename, err)
 	}
 
-	// File exists - check if it already has landing the plane section
-	if strings.Contains(string(content), "Landing the Plane") {
+	// File exists - append any missing sections
+	existingContent := string(content)
+	updated := false
+
+	// Ensure content ends with newline before appending
+	if !strings.HasSuffix(existingContent, "\n") {
+		existingContent += "\n"
+	}
+
+	// Check and append agent warning section
+	if !strings.Contains(existingContent, "DO NOT use") || !strings.Contains(existingContent, "bd edit") {
+		existingContent += agentWarningSection
+		updated = true
 		if verbose {
-			fmt.Printf("  %s already has landing-the-plane instructions\n", filename)
+			fmt.Printf("  %s Added agent warning (bd edit) to %s\n", ui.RenderPass("✓"), filename)
+		}
+	}
+
+	// Check and append non-interactive shell section
+	if !strings.Contains(existingContent, "Non-Interactive Shell") && !strings.Contains(existingContent, "non-interactive flags") {
+		existingContent += nonInteractiveSection
+		updated = true
+		if verbose {
+			fmt.Printf("  %s Added non-interactive shell guidance to %s\n", ui.RenderPass("✓"), filename)
+		}
+	}
+
+	// Check and append landing the plane section
+	if !strings.Contains(existingContent, "Landing the Plane") {
+		existingContent += landingThePlaneSection
+		updated = true
+		if verbose {
+			fmt.Printf("  %s Added landing-the-plane instructions to %s\n", ui.RenderPass("✓"), filename)
+		}
+	}
+
+	if !updated {
+		if verbose {
+			fmt.Printf("  %s already has bd agent instructions\n", filename)
 		}
 		return nil
 	}
 
-	// Append the landing the plane section
-	newContent := string(content)
-	if !strings.HasSuffix(newContent, "\n") {
-		newContent += "\n"
-	}
-	newContent += landingThePlaneSection
-
 	// #nosec G306 - markdown needs to be readable
-	if err := os.WriteFile(filename, []byte(newContent), 0644); err != nil {
+	if err := os.WriteFile(filename, []byte(existingContent), 0644); err != nil {
 		return fmt.Errorf("failed to update %s: %w", filename, err)
-	}
-	if verbose {
-		fmt.Printf("  %s Added landing-the-plane instructions to %s\n", ui.RenderPass("✓"), filename)
 	}
 	return nil
 }
